@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Võ Đài Live</title>
+<style>
+  :root{--bg:#0d0f1a;--panel:#161a2b;--line:#272d47;--txt:#e8ebf7;--mut:#8b93b5;--a:#e63946;--b:#2a7de1;--acc:#ffd23f}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .app{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;max-width:1100px;margin:0 auto;padding:16px;align-items:start}
+  .stage{display:flex;justify-content:center}
+  canvas{height:min(92vh,960px);aspect-ratio:9/16;max-width:100%;background:#000;border-radius:14px;border:1px solid var(--line)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:14px}
+  h1{font-size:17px;margin:0}
+  h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:0 0 8px}
+  label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+  input[type=text]{width:100%;background:#0d1020;border:1px solid var(--line);color:var(--txt);padding:9px 10px;border-radius:8px;font:inherit}
+  input[type=range]{width:100%}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  button{background:#232a47;border:1px solid var(--line);color:var(--txt);padding:9px 10px;border-radius:8px;font:inherit;cursor:pointer}
+  button:hover{background:#2c3459}
+  button.primary{background:var(--acc);color:#1a1500;border-color:var(--acc);font-weight:600}
+  button.on{background:#1f7a4d;border-color:#1f7a4d}
+  .a{color:var(--a)}.b{color:var(--b)}
+  #status{font-size:12px;color:var(--mut);min-height:18px}
+  .hint{font-size:12px;color:var(--mut)}
+  @media(max-width:860px){.app{grid-template-columns:1fr}canvas{height:auto;width:100%}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="stage"><canvas id="c"></canvas></div>
+
+  <div class="panel">
+    <h1>🥊 Võ Đài Live</h1>
+
+    <section>
+      <h2>Kết nối TikTok Live</h2>
+      <label for="tt">Link live hoặc @username</label>
+      <input id="tt" type="text" placeholder="https://www.tiktok.com/@ten_kenh/live">
+      <label for="srv" style="margin-top:8px">Địa chỉ server (chạy server.js)</label>
+      <input id="srv" type="text" value="ws://localhost:8787">
+      <script>if(/^https?:$/.test(location.protocol)&&location.hostname!=='localhost'){document.getElementById('srv').value=(location.protocol==='https:'?'wss://':'ws://')+location.host;}</script>
+      <div class="row" style="margin-top:8px">
+        <button class="primary" id="btnConnect">Kết nối</button>
+        <button id="btnDisc">Ngắt</button>
+      </div>
+      <div id="status">Chưa kết nối. Đang dùng chế độ demo.</div>
+    </section>
+
+    <section>
+      <h2>Demo giả lập</h2>
+      <div class="row"><button id="btnDemo" class="on">Demo: BẬT</button></div>
+      <label for="rate" style="margin-top:8px">Số bình luận / giây</label>
+      <input id="rate" type="range" min="1" max="25" value="6">
+    </section>
+
+    <section>
+      <h2>Hai đội</h2>
+      <div class="row">
+        <div><label class="a">Đội 1 · tên</label><input id="nA" type="text" value="Sao Đỏ"></div>
+        <div style="max-width:84px"><label class="a">Gõ</label><input id="kA" type="text" value="7"></div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div><label class="b">Đội 2 · tên</label><input id="nB" type="text" value="Sao Xanh"></div>
+        <div style="max-width:84px"><label class="b">Gõ</label><input id="kB" type="text" value="10"></div>
+      </div>
+      <p class="hint">Người xem bình luận đúng số của đội để vào đội. Sau đó mỗi bình luận bất kỳ = 1 cú đấm.</p>
+    </section>
+
+    <section>
+      <h2>Thử tay</h2>
+      <div class="row"><button data-t="punchA">Đấm đội 1</button><button data-t="punchB">Đấm đội 2</button></div>
+      <div class="row" style="margin-top:8px"><button data-t="giftSmall">Quà nhỏ</button><button data-t="giftMid">Quà vừa</button><button data-t="giftBig">Quà to</button></div>
+      <p class="hint">Quà nhỏ (&lt;5 xu) = hồi máu · 5–99 xu = đòn mạnh · ≥100 xu = tuyệt chiêu.</p>
+    </section>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ============ Cấu hình & trạng thái ============ */
+const W = 540, H = 960;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+function fit(){ const d = Math.min(window.devicePixelRatio||1, 2); cv.width = W*d; cv.height = H*d; ctx.setTransform(d,0,0,d,0,0); }
+fit();
+
+const $ = id => document.getElementById(id);
+const teams = [
+  { id:0, name:'Sao Đỏ',  key:'7',  color:'#e63946', dark:'#9d1f2b', glove:'#ff4d5a' },
+  { id:1, name:'Sao Xanh', key:'10', color:'#2a7de1', dark:'#1a4f96', glove:'#58a0ff' }
+];
+function syncTeams(){
+  teams[0].name = $('nA').value.trim() || 'Đội 1'; teams[0].key = $('kA').value.trim() || '7';
+  teams[1].name = $('nB').value.trim() || 'Đội 2'; teams[1].key = $('kB').value.trim() || '10';
+}
+['nA','kA','nB','kB'].forEach(i => $(i).addEventListener('input', syncTeams));
+
+const ROUND_TIME = 120;
+const G = {
+  match: 1, wins: [0,0], time: ROUND_TIME, over: false, overT: 0, winner: -1,
+  users: new Map(), pending: [0,0], shake: 0, flash: 0, flashColor:'#fff',
+  feed: [], toasts: [], floats: [], parts: [], banner: null, t: 0
+};
+
+function mkFighter(side){
+  return { side, team: side, baseX: side===0 ? 175 : 365, x: side===0 ? 175 : 365, y: 690,
+           hp: 100, max: 100, punchT: 0, hand: 0, cool: 0, hitT: 0, knock: 0, kot: 0, ko: false, bob: Math.random()*6 };
+}
+let F = [mkFighter(0), mkFighter(1)];
+
+/* ============ Sự kiện (từ TikTok thật hoặc demo) ============ */
+function handleEvent(e){
+  if (e.type === 'chat') onChat(e);
+  else if (e.type === 'gift') onGift(e);
+  else if (e.type === 'like') onLike(e);
+}
+function getUser(id, name){
+  let u = G.users.get(id);
+  if (!u) { u = { id, name: name || id, team: -1, score: 0 }; G.users.set(id, u); }
+  if (name) u.name = name;
+  return u;
+}
+function onChat(e){
+  const u = getUser(e.user, e.nickname);
+  const text = String(e.text || '').trim();
+  let joined = false;
+  if (text === teams[0].key) { u.team = 0; joined = true; }
+  else if (text === teams[1].key) { u.team = 1; joined = true; }
+  G.feed.push({ name: u.name, text, team: u.team, t: G.t });
+  if (G.feed.length > 7) G.feed.shift();
+  if (u.team >= 0) { u.score++; G.pending[u.team] = Math.min(G.pending[u.team] + 1, 40); }
+  if (joined) float(F[u.team].baseX, 470, 'vào đội!', teams[u.team].glove, 16);
+}
+function onLike(e){
+  const u = getUser(e.user, e.nickname);
+  if (u.team < 0) return;
+  u.score += Math.ceil((e.count||1)/5);
+  G.pending[u.team] = Math.min(G.pending[u.team] + Math.floor((e.count||1)/5), 40);
+}
+function onGift(e){
+  const u = getUser(e.user, e.nickname);
+  if (u.team < 0) u.team = Math.random() < .5 ? 0 : 1; // chưa chọn đội thì ngẫu nhiên
+  const t = u.team, f = F[t], o = F[1-t];
+  const d = Math.max(1, e.diamonds || 1);
+  u.score += d;
+  G.toasts.push({ name: u.name, gift: e.giftName || 'Quà', n: e.count || 1, team: t, t: G.t });
+  if (G.toasts.length > 3) G.toasts.shift();
+  if (G.over) return;
+  if (d < 5) {                       // hồi máu
+    f.hp = Math.min(f.max, f.hp + 4 + d*1.5);
+    float(f.x, f.y-190, '+HP', '#5dff9a', 26);
+    burst(f.x, f.y-110, '#5dff9a', 18);
+  } else if (d < 100) {              // đòn mạnh
+    strike(t, 5 + d*0.1, false, u);
+  } else {                           // tuyệt chiêu
+    strike(t, Math.min(45, 20 + d*0.05), true, u);
+  }
+}
+function strike(t, dmg, ult, u){
+  const f = F[t], o = F[1-t];
+  f.punchT = 1; f.hand ^= 1; f.cool = ult ? .6 : .3;
+  hit(o, dmg, ult);
+  if (ult) {
+    G.banner = { text: u.name, sub: 'TUYỆT CHIÊU · ' + teams[t].name, color: teams[t].glove, t: G.t };
+    G.flash = .7; G.flashColor = teams[t].glove; G.shake = 18;
+    burst(o.x, o.y-110, teams[t].glove, 46);
+  } else { G.shake = Math.max(G.shake, 7); burst(o.x, o.y-110, '#ffd23f', 18); }
+}
+function hit(o, dmg, big){
+  if (o.ko || G.over) return;
+  o.hp = Math.max(0, o.hp - dmg);
+  o.hitT = 1;
+  o.knock = (o.side === 0 ? -1 : 1) * (big ? 46 : 14);
+  float(o.x + (Math.random()*40-20), o.y - 175 - Math.random()*30, '-' + Math.round(dmg*(big?10:10)/10*(big?1:1)), big ? '#ffd23f' : '#fff', big ? 34 : 22);
+  if (o.hp <= 0) endRound(1 - o.side, true);
+}
+function endRound(w, ko){
+  if (G.over) return;
+  G.over = true; G.overT = 0; G.winner = w;
+  if (w >= 0) G.wins[w]++;
+  if (ko && w >= 0) { F[1-w].ko = true; F[1-w].kot = 0; G.flash = .9; G.flashColor = '#fff'; G.shake = 24; }
+}
+function newRound(){
+  G.match++; G.time = ROUND_TIME; G.over = false; G.winner = -1; G.pending = [0,0];
+  F = [mkFighter(0), mkFighter(1)];
+}
+
+/* ============ Hiệu ứng ============ */
+function float(x, y, txt, color, size){ G.floats.push({ x, y, txt, color, size, life: 1 }); }
+function burst(x, y, color, n){
+  for (let i = 0; i < n; i++) {
+    const a = Math.random()*Math.PI*2, s = 80 + Math.random()*240;
+    G.parts.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s - 60, life: 1, color, r: 2 + Math.random()*3 });
+  }
+}
+
+/* ============ Cập nhật ============ */
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - last)/1000); last = now; G.t += dt;
+  update(dt); draw(); requestAnimationFrame(frame);
+}
+function update(dt){
+  if (!G.over) {
+    G.time -= dt;
+    if (G.time <= 0) { G.time = 0; endRound(F[0].hp === F[1].hp ? -1 : (F[0].hp > F[1].hp ? 0 : 1), false); }
+    for (const t of [0,1]) {
+      const f = F[t];
+      f.cool -= dt;
+      if (G.pending[t] > 0 && f.cool <= 0) {
+        G.pending[t]--; f.punchT = 1; f.hand ^= 1; f.cool = .13;
+        hit(F[1-t], .75, false);
+      }
+    }
+  } else {
+    G.overT += dt;
+    if (G.overT > 5) newRound();
+  }
+  for (const f of F) {
+    f.punchT = Math.max(0, f.punchT - dt*5.5);
+    f.hitT = Math.max(0, f.hitT - dt*4);
+    f.knock *= Math.pow(.0008, dt);
+    f.bob += dt*7;
+    if (f.ko) f.kot = Math.min(1, f.kot + dt*2.2);
+    const e = Math.sin(Math.PI*(1-f.punchT));
+    const dir = f.side === 0 ? 1 : -1;
+    f.x = f.baseX + dir*(f.punchT > 0 ? e*26 : 0) + f.knock + dir*Math.sin(G.t*1.3 + f.side)*6;
+  }
+  G.shake = Math.max(0, G.shake - dt*40);
+  G.flash = Math.max(0, G.flash - dt*1.6);
+  for (const p of G.parts) { p.x += p.vx*dt; p.y += p.vy*dt; p.vy += 520*dt; p.life -= dt*1.4; }
+  G.parts = G.parts.filter(p => p.life > 0);
+  for (const x of G.floats) { x.y -= 60*dt; x.life -= dt*1.1; }
+  G.floats = G.floats.filter(x => x.life > 0);
+  G.toasts = G.toasts.filter(x => G.t - x.t < 4);
+  if (G.banner && G.t - G.banner.t > 2.2) G.banner = null;
+}
+
+/* ============ Vẽ ============ */
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x,y,w,h,r) : ctx.rect(x,y,w,h); }
+function draw(){
+  ctx.save();
+  ctx.clearRect(0,0,W,H);
+  drawBackground();
+  if (G.shake > 0) ctx.translate((Math.random()-.5)*G.shake, (Math.random()-.5)*G.shake);
+  drawRing();
+  const order = [...F].sort((a,b) => a.y - b.y);
+  for (const f of order) drawFighter(f);
+  for (const p of G.parts) { ctx.globalAlpha = Math.max(0,p.life); ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  for (const x of G.floats) {
+    ctx.globalAlpha = Math.max(0,Math.min(1,x.life*1.5));
+    ctx.font = `800 ${x.size}px system-ui`; ctx.textAlign = 'center';
+    ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(x.txt, x.x, x.y);
+    ctx.fillStyle = x.color; ctx.fillText(x.txt, x.x, x.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+  if (G.flash > 0) { ctx.globalAlpha = G.flash*.55; ctx.fillStyle = G.flashColor; ctx.fillRect(0,0,W,H); ctx.globalAlpha = 1; }
+  drawHUD();
+  drawFeed();
+  drawToasts();
+  drawBanner();
+  drawOver();
+}
+function drawBackground(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#120a24'); g.addColorStop(.5,'#1a1030'); g.addColorStop(1,'#0a0c18');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  // khán đài mờ: các chấm sáng
+  for (let i = 0; i < 90; i++) {
+    const x = (i*97.3) % W, y = 250 + ((i*53.7) % 130);
+    ctx.fillStyle = `hsla(${(i*47)%360},60%,60%,.35)`;
+    ctx.beginPath(); ctx.arc(x, y + Math.sin(G.t*2 + i)*2, 4, 0, 7); ctx.fill();
+  }
+  // đèn rọi
+  for (const [x,c] of [[110,'#e63946'],[430,'#2a7de1']]) {
+    const sp = ctx.createRadialGradient(x,230,10,x,520,320);
+    sp.addColorStop(0,c+'55'); sp.addColorStop(1,'transparent');
+    ctx.fillStyle = sp; ctx.fillRect(0,200,W,600);
+  }
+}
+function drawRing(){
+  // sàn
+  const tl=[120,400], tr=[420,400], bl=[10,820], br=[530,820];
+  ctx.fillStyle = '#d9dbe8';
+  ctx.beginPath(); ctx.moveTo(...tl); ctx.lineTo(...tr); ctx.lineTo(...br); ctx.lineTo(...bl); ctx.closePath(); ctx.fill();
+  // vòng tròn logo trên sàn
+  ctx.save(); ctx.translate(270,640); ctx.scale(1,.38);
+  ctx.lineWidth = 26; ctx.strokeStyle = '#d8434f'; ctx.beginPath(); ctx.arc(0,0,210,0,7); ctx.stroke();
+  ctx.lineWidth = 10; ctx.strokeStyle = '#2a4f9e'; ctx.beginPath(); ctx.arc(0,0,176,0,7); ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(40,50,110,.35)'; ctx.font = '900 54px system-ui'; ctx.textAlign = 'center';
+  ctx.save(); ctx.translate(270,655); ctx.scale(1,.45); ctx.fillText('VÕ ĐÀI LIVE',0,0); ctx.restore();
+  // thảm viền
+  ctx.fillStyle = '#26305e';
+  ctx.beginPath(); ctx.moveTo(10,820); ctx.lineTo(530,820); ctx.lineTo(540,860); ctx.lineTo(0,860); ctx.closePath(); ctx.fill();
+  // cột + dây (sau)
+  ropes(tl, tr, 1.0, .5);
+  post(tl, 120); post(tr, 120);
+}
+function post(p, h){ ctx.fillStyle = '#9aa0bd'; ctx.fillRect(p[0]-5, p[1]-h, 10, h); }
+function ropes(a, b, s, w){
+  const cols = ['#e63946','#f1f1f1','#2a7de1'];
+  for (let i = 0; i < 3; i++) {
+    ctx.strokeStyle = cols[i]; ctx.lineWidth = 4*s;
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]-30-i*28*s); ctx.lineTo(b[0], b[1]-30-i*28*s); ctx.stroke();
+  }
+}
+function drawFighter(f){
+  const t = teams[f.team], dir = f.side === 0 ? 1 : -1;
+  const sc = 1.55;
+  ctx.save();
+  ctx.translate(f.x, f.y);
+  // bóng
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(0, 0, 58, 15, 0, 0, 7); ctx.fill();
+  // tên
+  ctx.save(); ctx.scale(1,1);
+  const tag = t.key + ' · ' + t.name; ctx.font = '700 14px system-ui'; const tw = ctx.measureText(tag).width + 18;
+  rr(-tw/2, -sc*165-34, tw, 24, 12); ctx.fillStyle = t.color; ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText(tag, 0, -sc*165-17);
+  ctx.restore();
+  if (f.ko) { ctx.translate(0,-10*f.kot); ctx.rotate(-dir*f.kot*1.45); }
+  ctx.scale(dir*sc, sc);
+  if (f.hitT > 0 && ctx.filter !== undefined) ctx.filter = `brightness(${1 + f.hitT*1.6})`;
+  const bob = f.ko ? 0 : Math.sin(f.bob)*2.5;
+  const skin = '#e8b48d', glove = t.glove;
+  const e = Math.sin(Math.PI*(1 - f.punchT));
+  // chân
+  ctx.strokeStyle = skin; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  const step = f.ko ? 0 : Math.sin(f.bob*.8)*7;
+  ctx.beginPath(); ctx.moveTo(-9,-68); ctx.lineTo(-18-step,0); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(9,-68); ctx.lineTo(20+step,0); ctx.stroke();
+  ctx.fillStyle = '#222'; ctx.fillRect(-28-step,-6,22,7); ctx.fillRect(11+step,-6,22,7);
+  // quần
+  ctx.fillStyle = t.dark; ctx.beginPath(); ctx.moveTo(-22,-86+bob); ctx.lineTo(22,-86+bob); ctx.lineTo(26,-52); ctx.lineTo(-26,-52); ctx.closePath(); ctx.fill();
+  // thân (áo)
+  rr(-24,-132+bob,48,50,10); ctx.fillStyle = t.color; ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = '800 22px system-ui'; ctx.textAlign = 'center'; ctx.fillText(t.key, 0, -98+bob);
+  // đầu
+  ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(2,-150+bob,19,0,7); ctx.fill();
+  ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.arc(2,-153+bob,19,Math.PI,0); ctx.fill();
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(12,-150+bob,2.4,0,7); ctx.fill();
+  // tay sau (thủ)
+  ctx.strokeStyle = skin; ctx.lineWidth = 10;
+  const bx = 18 + (f.hand === 1 ? e*70 : 0), by = -108 + bob;
+  ctx.beginPath(); ctx.moveTo(-8,-120+bob); ctx.lineTo(bx,by); ctx.stroke();
+  ctx.fillStyle = glove; ctx.beginPath(); ctx.arc(bx+4,by,14,0,7); ctx.fill();
+  // tay trước
+  const fx = 28 + (f.hand === 0 ? e*70 : 0), fy = -118 + bob;
+  ctx.beginPath(); ctx.moveTo(10,-122+bob); ctx.lineTo(fx,fy); ctx.stroke();
+  ctx.fillStyle = glove; ctx.beginPath(); ctx.arc(fx+4,fy,15,0,7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.beginPath(); ctx.arc(fx,fy-5,5,0,7); ctx.fill();
+  ctx.restore();
+}
+function drawHUD(){
+  // thanh trên
+  for (const t of [0,1]) {
+    const f = F[t], tm = teams[t], left = t === 0;
+    const x = left ? 12 : W-12-218;
+    rr(x, 14, 218, 22, 6); ctx.fillStyle = '#0c0f1e'; ctx.fill();
+    const pct = f.hp/f.max, w = 214*pct;
+    rr(left ? x+2 : x+2+(214-w), 16, Math.max(0,w), 18, 5);
+    const g = ctx.createLinearGradient(0,16,0,34); g.addColorStop(0,'#ffe27a'); g.addColorStop(1,'#f0a500');
+    ctx.fillStyle = g; ctx.fill();
+    // nhãn đội
+    ctx.font = '700 15px system-ui'; ctx.textAlign = left ? 'left' : 'right';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.6)';
+    const lx = left ? x : x+218;
+    ctx.strokeText(tm.name, lx, 56); ctx.fillStyle = '#fff'; ctx.fillText(tm.name, lx, 56);
+    ctx.font = '600 11px system-ui'; ctx.fillStyle = tm.glove;
+    ctx.fillText(tm.key + ' để chọn đội', lx, 72);
+    // fan + top 3
+    const mem = [...G.users.values()].filter(u => u.team === t);
+    ctx.font = '700 12px system-ui'; ctx.fillStyle = '#ffd23f'; ctx.fillText(mem.length + ' FAN', lx, 96);
+    mem.sort((a,b) => b.score - a.score).slice(0,3).forEach((u,i) => {
+      ctx.font = '500 11px system-ui'; ctx.fillStyle = '#fff';
+      const nm = u.name.length > 12 ? u.name.slice(0,11)+'…' : u.name;
+      ctx.fillText((i+1) + '. ' + nm + ' · ' + u.score, lx, 114 + i*16);
+    });
+  }
+  // giữa: giờ, trận, tỉ số
+  ctx.textAlign = 'center';
+  const m = Math.floor(G.time/60), s = Math.floor(G.time%60);
+  ctx.font = '800 34px system-ui'; ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+  const ts = m + ':' + String(s).padStart(2,'0'); ctx.strokeText(ts, W/2, 62); ctx.fillStyle = '#fff'; ctx.fillText(ts, W/2, 62);
+  ctx.font = '700 11px system-ui'; ctx.fillStyle = '#ffd23f'; ctx.fillText('TRẬN ' + G.match, W/2, 80);
+  ctx.font = '800 14px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText(G.wins[0] + ' - ' + G.wins[1], W/2, 98);
+  // chỉ dẫn
+  ctx.font = '700 15px system-ui'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+  const hint = `BÌNH LUẬN ${teams[0].key} HOẶC ${teams[1].key} ĐỂ CHỌN ĐỘI`;
+  ctx.strokeText(hint, W/2, 172); ctx.fillStyle = '#fff'; ctx.fillText(hint, W/2, 172);
+  ctx.font = '500 12px system-ui'; ctx.fillStyle = 'rgba(255,255,255,.75)';
+  ctx.fillText('Bình luận nhiều hơn = đấm nhiều hơn', W/2, 192);
+}
+function drawFeed(){
+  ctx.textAlign = 'left';
+  G.feed.forEach((m,i) => {
+    const age = G.t - m.t, a = Math.max(0, Math.min(1, 1 - (age-8)/3));
+    const y = H - 190 + i*24 - (G.feed.length-1)*24 + 130;
+    ctx.globalAlpha = a;
+    ctx.font = '600 13px system-ui';
+    const label = m.name.length > 14 ? m.name.slice(0,13)+'…' : m.name;
+    const w = ctx.measureText(label + ': ' + m.text).width + 20;
+    rr(10, y-15, Math.min(w, 300), 21, 10);
+    ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fill();
+    ctx.fillStyle = m.team >= 0 ? teams[m.team].glove : '#aab';
+    ctx.fillText(label + ':', 18, y);
+    const lw = ctx.measureText(label + ': ').width;
+    ctx.fillStyle = '#fff'; ctx.fillText(m.text.slice(0,24), 18+lw, y);
+  });
+  ctx.globalAlpha = 1;
+}
+function drawToasts(){
+  G.toasts.forEach((g,i) => {
+    const age = G.t - g.t, slide = Math.min(1, age*6), a = Math.max(0, Math.min(1, 4 - age));
+    const y = 210 + i*40, x = -260 + slide*272;
+    ctx.globalAlpha = a;
+    rr(x, y, 260, 34, 17); ctx.fillStyle = teams[g.team].color; ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.font = '700 13px system-ui';
+    const nm = g.name.length > 10 ? g.name.slice(0,9)+'…' : g.name;
+    ctx.fillText('🎁 ' + nm + ' tặng ' + g.gift + (g.n > 1 ? ' ×' + g.n : ''), x+14, y+22);
+  });
+  ctx.globalAlpha = 1;
+}
+function drawBanner(){
+  const b = G.banner; if (!b) return;
+  const age = G.t - b.t, p = Math.min(1, age*5), a = Math.max(0, Math.min(1, 2.2 - age));
+  ctx.globalAlpha = a; ctx.textAlign = 'center';
+  ctx.save(); ctx.translate(W/2, 300); ctx.scale(.6+.4*p, .6+.4*p);
+  rr(-190,-40,380,92,18); ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fill();
+  ctx.font = '900 34px system-ui'; ctx.fillStyle = b.color; ctx.fillText(b.text.slice(0,16), 0, 2);
+  ctx.font = '800 16px system-ui'; ctx.fillStyle = '#ffd23f'; ctx.fillText(b.sub, 0, 34);
+  ctx.restore(); ctx.globalAlpha = 1;
+}
+function drawOver(){
+  if (!G.over) return;
+  const p = Math.min(1, G.overT*3);
+  ctx.globalAlpha = p; ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0,0,W,H);
+  ctx.textAlign = 'center'; ctx.lineWidth = 8; ctx.strokeStyle = '#000';
+  const txt = G.winner < 0 ? 'HÒA!' : teams[G.winner].name.toUpperCase() + ' THẮNG!';
+  ctx.font = '900 48px system-ui'; ctx.strokeText(txt, W/2, 430);
+  ctx.fillStyle = G.winner < 0 ? '#fff' : teams[G.winner].glove; ctx.fillText(txt, W/2, 430);
+  ctx.font = '700 16px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText('Trận tiếp theo sau ' + Math.max(0, Math.ceil(5 - G.overT)) + 's', W/2, 466);
+  ctx.globalAlpha = 1;
+}
+
+/* ============ Demo giả lập ============ */
+const NAMES = ['Minh','Lan','Hùng','Trang','Bảo','Vy','Khoa','Mai','Đạt','Thu','Nam','Hà','Long','Ngọc','Phúc','Quân','Linh','Tuấn','Hải','My'];
+const GIFTS = [['Hoa hồng',1],['Tim',5],['Kem',20],['Găng tay',99],['Sư tử',500],['Vũ trụ',1500]];
+const pool = Array.from({length: 60}, (_, i) => ({ id:'u'+i, name: NAMES[i%NAMES.length] + (i>=NAMES.length ? ' ' + (i+1) : '') }));
+let demoOn = true, demoTimer = 0;
+function demoTick(dt){
+  if (!demoOn) return;
+  demoTimer -= dt;
+  const rate = +$('rate').value;
+  while (demoTimer <= 0) {
+    demoTimer += 1/rate;
+    const u = pool[Math.floor(Math.random()*pool.length)];
+    const known = G.users.get(u.id);
+    let text;
+    if (!known || known.team < 0) text = Math.random() < .5 ? teams[0].key : teams[1].key;
+    else text = ['đấm đi!','cố lên','hahaha','đỉnh quá','xử nó','🔥🔥','vào vào'][Math.floor(Math.random()*7)];
+    handleEvent({ type:'chat', user:u.id, nickname:u.name, text });
+    if (Math.random() < .015) {
+      const g = GIFTS[Math.floor(Math.random()*GIFTS.length)];
+      handleEvent({ type:'gift', user:u.id, nickname:u.name, giftName:g[0], diamonds:g[1], count:1 });
+    }
+  }
+}
+const _update = update;
+update = function(dt){ demoTick(dt); _update(dt); };
+
+$('btnDemo').onclick = () => setDemo(!demoOn);
+function setDemo(v){ demoOn = v; const b = $('btnDemo'); b.textContent = 'Demo: ' + (v ? 'BẬT' : 'TẮT'); b.classList.toggle('on', v); }
+
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
+  const k = b.dataset.t;
+  const u = { user:'tester', nickname:'Bạn' };
+  if (k === 'punchA') { getUser('tester','Bạn').team = 0; for (let i=0;i<8;i++) onChat({...u, text:'đấm'}); }
+  if (k === 'punchB') { getUser('tester','Bạn').team = 1; for (let i=0;i<8;i++) onChat({...u, text:'đấm'}); }
+  if (k.startsWith('gift')) {
+    const tm = Math.random() < .5 ? 0 : 1; getUser('tester','Bạn').team = tm;
+    const d = k === 'giftSmall' ? 1 : k === 'giftMid' ? 30 : 520;
+    onGift({ ...u, giftName: k === 'giftSmall' ? 'Hoa hồng' : k === 'giftMid' ? 'Găng tay' : 'Sư tử', diamonds: d, count: 1 });
+  }
+});
+
+/* ============ Kết nối TikTok qua server.js ============ */
+let ws = null;
+function setStatus(t){ $('status').textContent = t; }
+function parseUser(s){
+  s = (s || '').trim();
+  const m = s.match(/tiktok\.com\/@([\w.\-]+)/i) || s.match(/^@?([\w.\-]+)$/);
+  return m ? m[1] : '';
+}
+$('btnConnect').onclick = () => {
+  const user = parseUser($('tt').value);
+  if (!user) { setStatus('Link hoặc @username chưa đúng.'); return; }
+  disconnect(true);
+  setStatus('Đang nối tới server…');
+  try { ws = new WebSocket($('srv').value.trim()); } catch (e) { setStatus('Địa chỉ server không hợp lệ.'); return; }
+  ws.onopen = () => ws.send(JSON.stringify({ cmd:'connect', username:user }));
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === 'status') { setStatus(m.text); if (m.ok) { setDemo(false); resetGame(); } }
+    else handleEvent(m);
+  };
+  ws.onerror = () => setStatus('Không nối được server. Đã chạy "npm start" chưa?');
+  ws.onclose = () => { if (ws) setStatus('Đã ngắt kết nối.'); ws = null; };
+};
+$('btnDisc').onclick = () => disconnect(false);
+function disconnect(quiet){ if (ws) { const w = ws; ws = null; try { w.close(); } catch {} } if (!quiet) setStatus('Đã ngắt. Bật Demo nếu muốn thử.'); }
+function resetGame(){ G.users.clear(); G.feed = []; G.toasts = []; G.wins = [0,0]; G.match = 1; G.time = ROUND_TIME; G.over = false; G.pending = [0,0]; F = [mkFighter(0), mkFighter(1)]; }
+
+syncTeams();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
